@@ -4,13 +4,15 @@ Checklist diário de verificação das salas de reunião do escritório, com rel
 
 ## Funcionalidades
 
-- Salas organizadas por andar (cada andar = um continente, seguindo os nomes das cidades)
-- Três opções de status por sala, em ordem de severidade: **Tudo certo** ✅ / **Sala ocupada** 🟡 / **Cabos desorganizados** 🔌❌
+- Salas organizadas por andar
+- Status padrão: **Tudo certo** ✅ / **Sala ocupada** 🟡 / **Cabos desorganizados** 🔌❌. No **Auditório**, a terceira opção é **Equipamentos ligados** 🔴 (câmeras, projetores, TVs, microfones e PC).
+- Cabos desorganizados e equipamentos ligados entram na contagem de problemas do relatório
 - Campo de observação opcional para detalhar problemas fora do padrão
 - Horário registrado automaticamente ao marcar uma sala
 - Histórico dos últimos 7 dias
 - Relatório com um clique para copiar e colar no WhatsApp
 - **Envio direto para WhatsApp e Discord a partir do relatório**
+- Ações em ícones no topo do preview: copiar, WhatsApp e Discord, com Discord em destaque
 - **Instalável como app (PWA)**, com suporte offline básico
 - Login com Google e rondas compartilhadas pelo Firestore, com cache offline
 - Sem instalação obrigatória — também funciona direto no navegador do celular
@@ -22,13 +24,16 @@ Checklist diário de verificação das salas de reunião do escritório, com rel
 | Térreo | África | Nairóbi, Acra, Cairo |
 | 1º andar | Oceania | Adelaide, Sydney |
 | 2º andar | Europa | Barcelona, Berlim, Londres, Roma |
+| 3º andar | — | Auditório, Sala Podcast |
 | 4º andar | Ásia | Pequim, Seul, Tóquio |
+
+**Total: 14 salas em 5 andares.** A Sala Podcast usa os status padrão.
 
 ## Como usar
 
 1. Abra o link do site no navegador do celular e entre com sua conta Google autorizada.
 2. Toque na aba do andar e marque o status de cada sala conforme for passando.
-3. Ao final da ronda, toque em **Relatório**, revise o texto e toque em **Copiar relatório** — ou envie direto pelo botão **WhatsApp** ou **Discord**.
+3. Ao final da ronda, toque em **Relatório**, revise o texto e use os botões do rodapé: **Copiar relatório**, **WhatsApp** ou **Discord**. Para fechar, use o **X** no topo do modal ou toque fora dele. Os botões ficam desativados enquanto o relatório carrega.
 4. Cole no WhatsApp para o Head de Infraestrutura (ou use o envio direto).
 
 > **Instalar como app:** no Android/Chrome, o aviso de instalação pode não aparecer automaticamente; nesse caso, use o menu ⋮ → "Instalar app" / "Adicionar à tela inicial". No iOS/Safari, use _Compartilhar_ (ícone ⬆️) → _Adicionar à Tela de Início_. Após instalado, o app funciona offline (as páginas são carregadas do cache quando não houver rede).
@@ -49,17 +54,19 @@ O objeto de configuração do Firebase é **público** e pode ficar no repositó
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function autorizado() {
+    function allowedUser() {
       return request.auth != null
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'pessoa@scaffoldeducation.com.br'
-        ];
+             'pessoa1@scaffoldeducation.com.br',
+             'pessoa2@scaffoldeducation.com.br'
+           ];
     }
 
-    match /rondas/{data} {
-      allow read, create, update: if autorizado();
+    match /rondas/{day} {
+      allow read: if allowedUser();
+      allow write: if allowedUser()
+        && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
     }
   }
 }
@@ -108,8 +115,8 @@ Mantenha o bundle gerado no repositório e atualize a versão do cache em `servi
 O botão **Enviar no Discord** usa uma Webhook URL que você mesmo configura:
 
 1. Toque no ⚙️ **ícone de engrenagem** no cabeçalho do app.
-2. Cole a URL do Webhook do seu canal do Discord (obtida em _Configurações do servidor → Integçraões → Webhooks_).
-3. Clique em **Salvar**. A URL fica salva **somente no `localStorage` deste navegador** — ela não é sincronizada com o Firebase nem deve ser adicionada ao código-fonte (o repositório é público).
+2. Cole a URL do Webhook do seu canal do Discord (obtida em _Configurações do servidor → Integrações → Webhooks_).
+3. Clique em **Salvar**. O app só aceita URLs de webhook do Discord (`https://discord.com/api/webhooks/...`; também `discordapp.com`, `ptb.discord.com` e `canary.discord.com`). A URL fica salva **somente no `localStorage` deste aparelho** e é usada apenas como destino do envio ao Discord — ela não é sincronizada com o Firebase nem deve ser adicionada ao código-fonte (o repositório é público).
 
 > **Segurança:** nunca cole a Webhook URL diretamente no código. Qualquer pessoa com acesso ao webhook pode enviar mensagens ao seu canal.
 

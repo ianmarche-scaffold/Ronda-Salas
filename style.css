@@ -71,7 +71,10 @@
     border:none;
     color:var(--ink-dim);
     cursor:pointer;
-    padding:4px;
+    width:44px;
+    height:44px;
+    padding:0;
+    margin:-10px -12px -10px -4px; /* área de toque de 44px sem aumentar o cabeçalho */
     border-radius:6px;
     line-height:0;
     transition:color .15s ease, transform .3s ease;
@@ -146,6 +149,7 @@
   }
   .status-btn{
     flex:1;
+    min-width:0;
     display:flex;
     align-items:center;
     justify-content:center;
@@ -159,12 +163,13 @@
     font-weight:600;
     cursor:pointer;
     min-height:44px;
+    overflow-wrap:anywhere;
   }
   .status-btn .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-dim);flex:0 0 auto;}
   .status-btn.ok.selected{background:var(--ok);border-color:var(--ok);color:var(--ok-ink);}
   .status-btn.ok.selected .dot{background:var(--ok-ink);}
-  .status-btn.warn.selected{background:var(--warn);border-color:var(--warn);color:var(--warn-ink);}
-  .status-btn.warn.selected .dot{background:var(--warn-ink);}
+  .status-btn.warn.selected,.status-btn.equip.selected{background:var(--warn);border-color:var(--warn);color:var(--warn-ink);}
+  .status-btn.warn.selected .dot,.status-btn.equip.selected .dot{background:var(--warn-ink);}
   .status-btn.occupied.selected{background:var(--occupied);border-color:var(--occupied);color:var(--occupied-ink);}
   .status-btn.occupied.selected .dot{background:var(--occupied-ink);}
   .status-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
@@ -255,6 +260,9 @@
     flex-direction:column;
     padding-bottom:env(safe-area-inset-bottom);
   }
+  #modalOverlay .modal-sheet{height:90vh;min-width:0;}
+  #modalOverlay .modal-head,#modalOverlay .day-chips{flex-shrink:0;}
+  #modalOverlay .modal-close{width:44px;height:44px;padding:0;}
   .modal-head{
     display:flex;
     align-items:center;
@@ -263,8 +271,10 @@
   }
   .modal-head h2{margin:0;font-size:17px;}
   .modal-close{
+    display:flex;align-items:center;justify-content:center;
+    width:44px;height:44px;padding:0;margin:-8px -10px -8px 0;
     background:transparent;border:none;color:var(--ink-dim);
-    font-size:22px;line-height:1;cursor:pointer;padding:6px;
+    font-size:22px;line-height:1;cursor:pointer;
   }
   .day-chips{
     display:flex;gap:7px;
@@ -286,19 +296,30 @@
   .day-chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600;}
   .report-body{
     flex:1;
+    min-height:0;
+    min-width:0;
     overflow-y:auto;
     padding:0 16px 12px;
   }
+  .report-preview{
+    display:flex;
+    flex-direction:column;
+    min-width:0;
+    min-height:100%;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:14px;
+  }
   pre.report-text{
+    flex:1;
+    min-width:0;
     font-family:var(--mono);
     font-size:12.5px;
     line-height:1.6;
     white-space:pre-wrap;
     word-break:break-word;
-    background:var(--panel);
-    border:1px solid var(--line);
-    border-radius:10px;
-    padding:14px;
+    overflow-wrap:anywhere;
     margin:0;
   }
   .modal-actions{
@@ -360,6 +381,11 @@
     background:rgba(88,101,242,.12);
   }
   .btn-send:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  /* Rodapé do relatório: sem "Fechar"; WhatsApp e Discord nunca encolhem. */
+  .report-footer{flex-shrink:0;}
+  .report-footer .btn-copy{min-width:0;padding:8px 10px;line-height:1.25;}
+  .report-footer .btn-send{flex:0 0 auto;padding:10px 12px;}
+  .report-footer button:disabled{opacity:.4;cursor:not-allowed;}
 
   /* ---------- Webhook modal body ---------- */
   .webhook-body{

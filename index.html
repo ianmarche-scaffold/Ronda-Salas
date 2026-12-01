@@ -53,10 +53,11 @@
     </div>
     <div class="day-chips" id="dayChips"></div>
     <div class="report-body">
-      <pre class="report-text" id="reportText">Carregando…</pre>
+      <div class="report-preview">
+        <pre class="report-text" id="reportText">Carregando…</pre>
+      </div>
     </div>
-    <div class="modal-actions">
-      <button class="btn-secondary" id="closeReportBtn2">Fechar</button>
+    <div class="modal-actions report-footer">
       <button class="btn-copy" id="copyReportBtn">Copiar relatório</button>
       <!-- WhatsApp send button -->
       <button class="btn-send whatsapp" id="sendWhatsappBtn" aria-label="Enviar no WhatsApp">
@@ -88,7 +89,7 @@
         <span class="webhook-hint" id="accountEmail"></span>
         <button class="btn-secondary" id="signOutBtn">Sair</button>
       </div>
-      <p class="webhook-hint">Cole a URL do Webhook do Discord abaixo. Ela ficará salva <strong>apenas neste navegador</strong> (localStorage) e nunca será enviada a nenhum servidor.</p>
+      <p class="webhook-hint">Cole a URL do Webhook do Discord abaixo. Ela fica salva <strong>apenas neste aparelho</strong> (localStorage) e é usada somente como destino do envio do relatório ao Discord.</p>
       <label for="webhookInput" class="webhook-label">Webhook URL</label>
       <input
         type="url"
