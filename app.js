@@ -620,6 +620,19 @@
     equip:    String.fromCodePoint(0x1F534),         // U+1F534 red circle
   };
 
+  // Mesmos textos usados nas linhas do relatório (usado nos cartões de foto do Discord).
+  const STATUS_REPORT_TEXT = {
+    ok: 'tudo certo',
+    occupied: 'sala ocupada durante a verificação',
+    warn: 'cabos desorganizados',
+    equip: 'equipamentos ligados',
+  };
+
+  function photoEmbedDescription(entry){
+    if(!entry || !entry.status || !STATUS_REPORT_TEXT[entry.status]) return 'não verificada';
+    return `${STATUS_ICONS[entry.status]} ${STATUS_REPORT_TEXT[entry.status]} · ${entry.time || '--:--'}`;
+  }
+
   function buildReportText(dateStr, checkins){
     const dt = new Date(dateStr+'T12:00:00');
     const dateLabel = dt.toLocaleDateString('pt-BR');
@@ -822,7 +835,11 @@
       text = text.slice(0, DISCORD_LIMIT - DISCORD_OVERFLOW_MSG.length) + DISCORD_OVERFLOW_MSG;
     }
     const files = ROOMS.filter(r => currentReportPhotos[r.id])
-      .map(r => ({ name: photoFileName(r), blob: dataUrlToBlob(currentReportPhotos[r.id]) }));
+      .map(r => ({
+        room: r,
+        name: photoFileName(r),
+        blob: dataUrlToBlob(currentReportPhotos[r.id]),
+      }));
     const button = document.getElementById('sendDiscordBtn');
     button.disabled = true;
     try{
@@ -834,11 +851,25 @@
           body:JSON.stringify({content: text})
         });
       } else {
-        // Discord aceita até 10 anexos por mensagem: o texto vai na primeira.
+        // Discord aceita até 10 embeds/anexos por mensagem: o texto vai na primeira.
+        // Cada foto vai num embed com o nome da sala, apontando para o anexo.
         for(let i = 0; i < files.length; i += 10){
+          const chunk = files.slice(i, i + 10);
+          const payload = {
+            embeds: chunk.map(f => ({
+              title: f.room.name,
+              description: photoEmbedDescription(currentReportCheckins[f.room.id]),
+              color: 15903035, // #f2a93b (--accent)
+              image: { url: 'attachment://' + f.name },
+            })),
+            attachments: chunk.map((f, k) => ({ id: k, filename: f.name })),
+          };
+          // O Discord descarta linhas em branco no fim do texto; uma linha com
+          // espaço de largura zero (U+200B) cria o respiro antes dos cartões.
+          if(i === 0) payload.content = text + '\n\u200B';
           const form = new FormData();
-          if(i === 0) form.append('payload_json', JSON.stringify({content: text}));
-          files.slice(i, i + 10).forEach((f, k) => form.append(`files[${k}]`, f.blob, f.name));
+          form.append('payload_json', JSON.stringify(payload));
+          chunk.forEach((f, k) => form.append(`files[${k}]`, f.blob, f.name));
           // Sem header Content-Type: o navegador define o boundary do multipart.
           requests.push({ method:'POST', body: form });
         }
