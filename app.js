@@ -6,8 +6,8 @@
     {id:'acra',     name:'Acra',     floor:'Térreo',   statuses:['ok','occupied','warn']},
     {id:'cairo',    name:'Cairo',    floor:'Térreo',   statuses:['ok','occupied','warn']},
     {id:'adelaide', name:'Adelaide', floor:'1º andar', statuses:['ok','occupied','warn']},
-    {id:'sydney',   name:'Sydney',   floor:'1º andar', statuses:['ok','occupied','warn']},
-    {id:'barcelona',name:'Barcelona',floor:'2º andar',statuses:['ok','occupied','warn']},
+    {id:'sydney',   name:'Sydney',   floor:'1º andar', statuses:['ok','occupied','warn'], photoRequired:true},
+    {id:'barcelona',name:'Barcelona',floor:'2º andar',statuses:['ok','occupied','warn'], photoRequired:true},
     {id:'berlim',   name:'Berlim',   floor:'2º andar', statuses:['ok','occupied','warn']},
     {id:'londres',  name:'Londres',  floor:'2º andar', statuses:['ok','occupied','warn']},
     {id:'roma',     name:'Roma',     floor:'2º andar', statuses:['ok','occupied','warn']},
@@ -15,7 +15,7 @@
     {id:'podcast',  name:'Sala Podcast',floor:'3º andar',statuses:['ok','occupied','warn']},
     {id:'pequim',   name:'Pequim',   floor:'4º andar', statuses:['ok','occupied','warn']},
     {id:'seul',     name:'Seul',     floor:'4º andar', statuses:['ok','occupied','warn']},
-    {id:'toquio',   name:'Tóquio',   floor:'4º andar', statuses:['ok','occupied','warn']},
+    {id:'toquio',   name:'Tóquio',   floor:'4º andar', statuses:['ok','occupied','warn'], photoRequired:true},
   ];
   const FLOORS = ['Térreo','1º andar','2º andar','3º andar','4º andar'];
   const STATUS_LABELS = {
@@ -24,11 +24,17 @@
     warn: 'Cabos desorganizados',
     equip: 'Equipamentos ligados',
   };
+  // Fotos: comprimidas no aparelho e guardadas em rondas/AAAA-MM-DD/fotos/{roomId}.
+  const PHOTO_MAX_BYTES = 400 * 1024;
+  const PHOTO_MAX_SIDE = 1280;
+  const PHOTO_RETENTION_DAYS = 30;
+  const PHOTO_CLEANUP_KEY = 'fotosLimpezaAte';
   const WEEKDAYS = ['dom','seg','ter','qua','qui','sex','sáb'];
 
   const state = {
     date: todayKey(),
     checkins: {},   // { roomId: {status:'ok'|'occupied'|'warn'|'equip', note:'', time:'HH:MM'} }
+    photos: {},     // { roomId: dataUrl } do dia atual
     activeFloor: FLOORS[0],
     loading: true,
     user: null,
@@ -41,6 +47,7 @@
   let sessionVersion = 0;
   let refreshVersion = 0;
   let editVersion = 0;
+  let photoVersion = 0;
 
   function todayKey(d){
     const dt = d || new Date();
@@ -59,6 +66,12 @@
     yestDt.setDate(yestDt.getDate()-1);
     if(dateStr === todayKey(yestDt)) return 'Ontem';
     return WEEKDAYS[dt.getDay()] + ' ' + dateStr.slice(8,10) + '/' + dateStr.slice(5,7);
+  }
+
+  function addDays(dateStr, days){
+    const dt = new Date(dateStr+'T12:00:00');
+    dt.setDate(dt.getDate()+days);
+    return todayKey(dt);
   }
 
   function nowTime(){
@@ -99,6 +112,73 @@
     }
   }
 
+  async function loadPhotos(dateStr){
+    if(!state.user || !db) return {};
+    const session = sessionVersion;
+    try{
+      const snapshot = await firebase.getDocs(firebase.collection(db, 'rondas', dateStr, 'fotos'));
+      if(session !== sessionVersion) return {};
+      const photos = {};
+      snapshot.docs.forEach(photo => {
+        const dataUrl = photo.data().dataUrl;
+        if(typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) photos[photo.id] = dataUrl;
+      });
+      return photos;
+    }catch(e){
+      console.error('[Firestore]', e.code, e.message, e);
+      if(session === sessionVersion){
+        showToast(`Não foi possível carregar as fotos (${e.code || 'erro-desconhecido'}).`);
+      }
+      return dateStr === state.date ? state.photos : {};
+    }
+  }
+
+  async function savePhoto(dateStr, roomId, dataUrl){
+    if(!state.user || !db) return;
+    const session = sessionVersion;
+    try{
+      // dataUrl null = foto removida (o bundle não expõe deleteDoc).
+      await firebase.setDoc(firebase.doc(db, 'rondas', dateStr, 'fotos', roomId), {
+        dataUrl: dataUrl,
+        updatedAt: firebase.serverTimestamp(),
+      });
+    }catch(e){
+      console.error('[Firestore]', e.code, e.message, e);
+      if(session === sessionVersion){
+        showToast(`Não foi possível salvar a foto (${e.code || 'erro-desconhecido'}).`);
+      }
+    }
+  }
+
+  // Esvazia as fotos com mais de PHOTO_RETENTION_DAYS dias. O texto da ronda é mantido.
+  // Cada aparelho guarda até que dia já limpou, para não reler dias antigos todo dia.
+  async function cleanupOldPhotos(){
+    if(!state.user || !db || !navigator.onLine) return;
+    const session = sessionVersion;
+    const cutoff = addDays(todayKey(), -(PHOTO_RETENTION_DAYS + 1));
+    let done = null;
+    try{ done = localStorage.getItem(PHOTO_CLEANUP_KEY); }catch(e){}
+    if(!done || !/^\d{4}-\d{2}-\d{2}$/.test(done)) done = addDays(cutoff, -60);
+    try{
+      for(let day = addDays(done, 1); day <= cutoff; day = addDays(day, 1)){
+        if(session !== sessionVersion || !navigator.onLine) return;
+        const snapshot = await firebase.getDocs(firebase.collection(db, 'rondas', day, 'fotos'));
+        for(const photo of snapshot.docs){
+          if(photo.data().dataUrl){
+            await firebase.setDoc(firebase.doc(db, 'rondas', day, 'fotos', photo.id), {
+              dataUrl: null,
+              updatedAt: firebase.serverTimestamp(),
+            });
+          }
+        }
+        try{ localStorage.setItem(PHOTO_CLEANUP_KEY, day); }catch(e){}
+      }
+    }catch(e){
+      // Silencioso para o usuário: tenta de novo no próximo acesso.
+      console.error('[Firestore]', e.code, e.message, e);
+    }
+  }
+
   async function listRecentDays(){
     if(!state.user || !db) return [state.date];
     const session = sessionVersion;
@@ -128,10 +208,13 @@
     const session = sessionVersion;
     const refresh = ++refreshVersion;
     const edits = editVersion;
+    const photoEdits = photoVersion;
     const date = todayKey();
-    const checkins = await loadDay(date);
+    const [checkins, photos] = await Promise.all([loadDay(date), loadPhotos(date)]);
     // Leituras antigas não devem substituir uma nova sessão ou uma edição local.
-    if(session !== sessionVersion || refresh !== refreshVersion || edits !== editVersion) return;
+    if(session !== sessionVersion || refresh !== refreshVersion) return;
+    if(photoEdits === photoVersion) state.photos = photos;
+    if(edits !== editVersion) return;
     state.date = date;
     state.checkins = checkins;
     document.getElementById('headerDate').textContent = formatHeaderDate(state.date);
@@ -145,6 +228,7 @@
   function showLogin(){
     state.user = null;
     state.checkins = {};
+    state.photos = {};
     state.loading = true;
     document.getElementById('appContent').inert = true;
     document.getElementById('loginOverlay').classList.add('open');
@@ -183,6 +267,7 @@
     document.getElementById('loginOverlay').classList.remove('open');
     document.getElementById('headerSub').textContent = 'toque numa sala para registrar a verificação';
     document.getElementById('openReportBtn').focus();
+    cleanupOldPhotos();
   }
 
   function showAuthError(error){
@@ -329,6 +414,7 @@
       statusRow.appendChild(button);
     });
     card.appendChild(statusRow);
+    card.appendChild(renderPhotoRow(room, entry));
 
     const note = document.createElement('textarea');
     note.className = 'note';
@@ -344,6 +430,162 @@
     card.appendChild(note);
 
     return card;
+  }
+
+  // ---------- fotos ----------
+  function photoRequiredFor(room, entry){
+    return !!room.photoRequired && (!entry || entry.status !== 'occupied');
+  }
+
+  function renderPhotoRow(room, entry){
+    const row = document.createElement('div');
+    row.className = 'photo-row';
+    const photo = state.photos[room.id];
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.hidden = true;
+    input.addEventListener('change', ()=>{
+      const file = input.files && input.files[0];
+      input.value = '';
+      if(file) handlePhoto(room, file);
+    });
+    row.appendChild(input);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-photo';
+    button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+    const label = document.createElement('span');
+    label.textContent = photo ? 'Trocar foto' : 'Foto';
+    button.appendChild(label);
+    button.setAttribute('aria-label', (photo ? 'Trocar foto de ' : 'Tirar foto de ') + room.name);
+    button.addEventListener('click', ()=> input.click());
+    row.appendChild(button);
+
+    if(photo){
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'photo-thumb-wrap';
+      const img = document.createElement('img');
+      img.className = 'photo-thumb';
+      img.src = photo;
+      img.alt = 'Foto de ' + room.name;
+      thumbWrap.appendChild(img);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'photo-remove';
+      remove.setAttribute('aria-label', 'Remover foto de ' + room.name);
+      remove.title = 'Remover foto';
+      remove.innerHTML = '&times;';
+      remove.addEventListener('click', ()=> removePhoto(room));
+      thumbWrap.appendChild(remove);
+      row.appendChild(thumbWrap);
+    }
+
+    if(photoRequiredFor(room, entry)){
+      const badge = document.createElement('span');
+      badge.className = 'photo-badge' + (photo ? ' done' : '');
+      badge.textContent = photo ? 'Foto anexada' : 'Foto obrigatória';
+      row.appendChild(badge);
+    }
+    return row;
+  }
+
+  async function handlePhoto(room, file){
+    const date = state.date;
+    showToast('Processando foto…');
+    let dataUrl;
+    try{
+      dataUrl = await compressPhoto(file);
+    }catch(e){
+      console.error('[Foto]', e);
+      showToast('Não foi possível processar a foto. Tente novamente.');
+      return;
+    }
+    if(date !== state.date) return;
+    state.photos[room.id] = dataUrl;
+    photoVersion++;
+    renderRooms();
+    showToast('Foto salva.');
+    savePhoto(date, room.id, dataUrl);
+  }
+
+  function removePhoto(room){
+    delete state.photos[room.id];
+    photoVersion++;
+    renderRooms();
+    savePhoto(state.date, room.id, null);
+  }
+
+  async function decodeImage(file){
+    if(window.createImageBitmap){
+      try{
+        return await createImageBitmap(file, { imageOrientation: 'from-image' });
+      }catch(e){ /* cai para o <img> abaixo */ }
+    }
+    const url = URL.createObjectURL(file);
+    try{
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    }finally{
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function canvasToBlob(canvas, quality){
+    return new Promise((resolve, reject)=>{
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('toBlob falhou')), 'image/jpeg', quality);
+    });
+  }
+
+  function blobToDataUrl(blob){
+    return new Promise((resolve, reject)=>{
+      const reader = new FileReader();
+      reader.onload = ()=> resolve(reader.result);
+      reader.onerror = ()=> reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  // Lado maior até 1280px, JPEG; reduz qualidade e depois tamanho até ficar abaixo de 400 KB.
+  async function compressPhoto(file){
+    const source = await decodeImage(file);
+    const width = source.width, height = source.height;
+    if(!width || !height) throw new Error('imagem vazia');
+    let scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(width, height));
+    try{
+      for(let attempt = 0; attempt < 4; attempt++){
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+        for(const quality of [0.7, 0.6, 0.5, 0.4]){
+          const blob = await canvasToBlob(canvas, quality);
+          if(blob.size <= PHOTO_MAX_BYTES) return blobToDataUrl(blob);
+        }
+        scale *= 0.8;
+      }
+    }finally{
+      if(source.close) source.close();
+    }
+    throw new Error('foto continua grande demais');
+  }
+
+  function dataUrlToBlob(dataUrl){
+    const [head, base64] = dataUrl.split(',');
+    const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  function photoFileName(room){
+    return room.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.jpg';
   }
 
   function toggleStatus(roomId, status){
@@ -416,11 +658,15 @@
   }
 
   let currentReportDate = null;
+  let currentReportCheckins = {};
+  let currentReportPhotos = {};
+  let reportLoading = false;
   // Cada busca do relatório recebe um número; só a mais recente atualiza a tela.
   let reportRequest = 0;
   const REPORT_ACTION_IDS = ['copyReportBtn', 'sendWhatsappBtn', 'sendDiscordBtn'];
 
   function setReportBusy(busy){
+    reportLoading = busy;
     REPORT_ACTION_IDS.forEach(id => { document.getElementById(id).disabled = busy; });
   }
 
@@ -455,21 +701,45 @@
   async function showReportFor(dateStr){
     const request = ++reportRequest;
     const reportText = document.getElementById('reportText');
-    let data;
+    let data, photos;
     if(dateStr === state.date){
       data = state.checkins;
+      photos = state.photos;
     } else {
       reportText.textContent = 'Carregando…';
+      renderReportPhotos({});
       setReportBusy(true);
-      data = await loadDay(dateStr);
+      [data, photos] = await Promise.all([loadDay(dateStr), loadPhotos(dateStr)]);
       // Resposta atrasada de uma data que não está mais selecionada: descarta.
       if(request !== reportRequest) return;
     }
+    currentReportCheckins = data;
+    currentReportPhotos = photos;
+    renderReportPhotos(photos);
     const hasAny = Object.keys(data).length > 0;
     reportText.textContent = hasAny || dateStr === state.date
       ? buildReportText(dateStr, data)
       : 'Nenhuma sala verificada nesse dia.';
     setReportBusy(false);
+  }
+
+  function renderReportPhotos(photos){
+    const wrap = document.getElementById('reportPhotos');
+    wrap.innerHTML = '';
+    const rooms = ROOMS.filter(r => photos[r.id]);
+    wrap.hidden = rooms.length === 0;
+    rooms.forEach(room=>{
+      const fig = document.createElement('figure');
+      fig.className = 'report-photo';
+      const img = document.createElement('img');
+      img.src = photos[room.id];
+      img.alt = 'Foto de ' + room.name;
+      const cap = document.createElement('figcaption');
+      cap.textContent = room.name;
+      fig.appendChild(img);
+      fig.appendChild(cap);
+      wrap.appendChild(fig);
+    });
   }
 
   function closeReport(){
@@ -539,24 +809,79 @@
       openWebhookModal();
       return;
     }
+    const missing = ROOMS.filter(room =>
+      photoRequiredFor(room, currentReportCheckins[room.id]) && !currentReportPhotos[room.id]
+    );
+    if(missing.length){
+      const names = missing.map(r => r.name).join(', ');
+      const ok = await confirmDialog(`Faltam fotos obrigatórias: ${names}. Enviar mesmo assim?`, 'Enviar');
+      if(!ok) return;
+    }
     let text = document.getElementById('reportText').textContent;
     if(text.length > DISCORD_LIMIT){
       text = text.slice(0, DISCORD_LIMIT - DISCORD_OVERFLOW_MSG.length) + DISCORD_OVERFLOW_MSG;
     }
+    const files = ROOMS.filter(r => currentReportPhotos[r.id])
+      .map(r => ({ name: photoFileName(r), blob: dataUrlToBlob(currentReportPhotos[r.id]) }));
+    const button = document.getElementById('sendDiscordBtn');
+    button.disabled = true;
     try{
-      const res = await fetch(webhookUrl, {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({content: text})
-      });
-      if(res.ok || res.status === 204){
-        showToast('Enviado ao Discord!');
+      const requests = [];
+      if(!files.length){
+        requests.push({
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({content: text})
+        });
       } else {
-        showToast('Erro ao enviar (' + res.status + '). Verifique a Webhook URL.');
+        // Discord aceita até 10 anexos por mensagem: o texto vai na primeira.
+        for(let i = 0; i < files.length; i += 10){
+          const form = new FormData();
+          if(i === 0) form.append('payload_json', JSON.stringify({content: text}));
+          files.slice(i, i + 10).forEach((f, k) => form.append(`files[${k}]`, f.blob, f.name));
+          // Sem header Content-Type: o navegador define o boundary do multipart.
+          requests.push({ method:'POST', body: form });
+        }
       }
+      for(const options of requests){
+        const res = await fetch(webhookUrl, options);
+        if(!(res.ok || res.status === 204)){
+          showToast('Erro ao enviar (' + res.status + '). Verifique a Webhook URL.');
+          return;
+        }
+      }
+      showToast(files.length ? `Enviado ao Discord com ${files.length} foto(s)!` : 'Enviado ao Discord!');
     }catch(err){
       showToast('Falha de rede ao enviar ao Discord.');
+    }finally{
+      button.disabled = reportLoading;
     }
+  }
+
+  // ---------- confirmação (modal no padrão do app) ----------
+  function confirmDialog(message, confirmLabel){
+    const overlay = document.getElementById('confirmOverlay');
+    document.getElementById('confirmMessage').textContent = message;
+    document.getElementById('confirmOkBtn').textContent = confirmLabel || 'Confirmar';
+    overlay.classList.add('open');
+    return new Promise(resolve=>{
+      const finish = (value)=>{
+        overlay.classList.remove('open');
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        overlay.removeEventListener('click', onOverlay);
+        resolve(value);
+      };
+      const okBtn = document.getElementById('confirmOkBtn');
+      const cancelBtn = document.getElementById('confirmCancelBtn');
+      const onOk = ()=> finish(true);
+      const onCancel = ()=> finish(false);
+      const onOverlay = (ev)=>{ if(ev.target === overlay) finish(false); };
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+      overlay.addEventListener('click', onOverlay);
+      okBtn.focus();
+    });
   }
 
   // ---------- Webhook config modal ----------

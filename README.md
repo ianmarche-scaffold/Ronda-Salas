@@ -12,7 +12,8 @@ Checklist diário de verificação das salas de reunião do escritório, com rel
 - Histórico dos últimos 7 dias
 - Relatório com um clique para copiar e colar no WhatsApp
 - **Envio direto para WhatsApp e Discord a partir do relatório**
-- Ações em ícones no topo do preview: copiar, WhatsApp e Discord, com Discord em destaque
+- Rodapé do relatório com **Copiar relatório**, **WhatsApp** e **Discord**
+- **Foto por sala** (opcional em todas; obrigatória com aviso em Sydney, Barcelona e Tóquio), enviada como anexo no Discord
 - **Instalável como app (PWA)**, com suporte offline básico
 - Login com Google e rondas compartilhadas pelo Firestore, com cache offline
 - Sem instalação obrigatória — também funciona direto no navegador do celular
@@ -77,6 +78,24 @@ O acesso é controlado pela **lista de e-mails nas regras**. Para liberar algué
 As rondas ficam na coleção `rondas`, em documentos com ID `AAAA-MM-DD`, contendo `{ rooms, updatedAt }`. Cada alteração grava apenas a sala modificada, com merge. **Todos os dias permanecem na nuvem**; somente a lista exibida no relatório é limitada a 7 dias, incluindo o dia atual.
 
 A sessão fica persistida pelo SDK. Após um primeiro acesso autenticado e o carregamento dos dados, o cache do Firestore permite consultar dados já disponíveis e enfileirar alterações sem rede, inclusive entre abas. As alterações são sincronizadas quando a conexão volta. Os dados são recarregados ao abrir o app e ao voltar para a aba; não há atualização em tempo real nesta etapa. Para sair, abra a engrenagem e toque em **Sair**.
+
+### Fotos das salas
+
+- Cada sala tem o botão **Foto**, que abre a câmera do celular. Há uma foto por sala e por dia; uma nova foto substitui a anterior, e o **×** na miniatura remove.
+- A foto é comprimida no próprio aparelho (JPEG, lado maior de até 1280 px, abaixo de 400 KB) e salva no Firestore em `rondas/AAAA-MM-DD/fotos/{sala}`, no formato `{ dataUrl, updatedAt }`. Não usamos o Firebase Storage porque ele exige o plano pago (Blaze).
+- **Sydney, Barcelona e Tóquio** mostram o selo "Foto obrigatória", exceto quando marcadas como **Sala ocupada**. Ao enviar ao Discord sem essas fotos, o app avisa e pede confirmação; não bloqueia. Copiar e WhatsApp continuam só com texto e não avisam.
+- No Discord, as fotos vão como anexos da mensagem do relatório (até 10 por mensagem; acima disso, o restante segue em mensagens seguintes).
+- **Retenção:** fotos com mais de 30 dias são esvaziadas automaticamente (`dataUrl: null`) quando o app é aberto com conexão. O texto da ronda continua guardado para sempre.
+
+As regras de `rondas/{day}` **não valem para subcoleções**. Para as fotos funcionarem, adicione dentro de `match /databases/{database}/documents`, logo abaixo do bloco de `rondas`:
+
+```text
+    match /rondas/{day}/fotos/{room} {
+      allow read: if allowedUser();
+      allow write: if allowedUser()
+        && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+```
 
 Os registros antigos `day:AAAA-MM-DD` do `localStorage` são preservados, mas não são lidos, migrados ou apagados por esta versão. O webhook do Discord continua exclusivamente no `localStorage` e nunca é enviado ao Firestore.
 
