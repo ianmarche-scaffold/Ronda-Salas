@@ -46,7 +46,8 @@
   }
   .board-title h1{
     margin:0;
-    font-size:22px;
+    font-size:clamp(18px, 5.8vw, 22px); /* cabe numa linha em 320-360px com os dois botões */
+    white-space:nowrap;
     letter-spacing:0.04em;
     text-transform:uppercase;
     font-weight:700;
@@ -54,7 +55,7 @@
   .board-title-right{
     display:flex;
     align-items:center;
-    gap:10px;
+    gap:6px;
   }
   .board-date{
     font-family:var(--mono);
@@ -84,6 +85,8 @@
     transform:rotate(30deg);
   }
   .btn-gear:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .btn-panel{margin:-10px -4px -10px -12px;} /* 44px de toque sem empurrar o título */
+  .btn-panel:hover,.btn-panel:focus-visible{transform:none;}
   .board-sub{
     margin-top:4px;
     font-family:var(--mono);
@@ -474,6 +477,80 @@
     text-overflow:ellipsis;
     white-space:nowrap;
   }
+
+  /* ---------- Painel ---------- */
+  .panel-sheet{height:90vh;min-width:0;}
+  #panelOverlay .modal-head,#panelOverlay .day-chips{flex-shrink:0;}
+  .panel-body{
+    flex:1;
+    min-height:0;
+    min-width:0;
+    overflow-y:auto;
+    padding:0 16px 20px;
+  }
+  .panel-range{margin:0 0 4px;font-family:var(--mono);font-size:12px;color:var(--ink-dim);}
+  .panel-section{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:14px;
+    margin-top:12px;
+    min-width:0;
+  }
+  .panel-section h3{margin:0 0 10px;font-size:15px;font-weight:600;}
+  .panel-empty{margin:0;font-family:var(--mono);font-size:12.5px;color:var(--ink-dim);}
+  .panel-note{margin:10px 0 0;font-family:var(--mono);font-size:11.5px;line-height:1.5;color:var(--ink-dim);}
+  .panel-section h3 + .panel-note{margin:-6px 0 10px;}
+  .rank-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;}
+  .rank-line{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;}
+  .rank-total{font-family:var(--mono);color:var(--accent);}
+  .rank-track{height:8px;margin-top:5px;border-radius:999px;background:#00000040;overflow:hidden;}
+  .rank-fill{height:100%;border-radius:999px;background:var(--accent);}
+  .rank-detail{margin-top:4px;font-family:var(--mono);font-size:11.5px;color:var(--ink-dim);}
+  .evo-chart{display:flex;align-items:stretch;gap:6px;min-width:0;}
+  .evo-chart.dense{gap:3px;}
+  .evo-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;}
+  .evo-plot{
+    position:relative;
+    width:100%;
+    height:120px;
+    display:flex;
+    flex-direction:column;
+    justify-content:flex-end;
+    align-items:center;
+    border-bottom:1px solid var(--line-strong);
+  }
+  .evo-value{font-family:var(--mono);font-size:11px;color:var(--ink);margin-bottom:3px;}
+  .evo-bar{width:70%;max-width:28px;background:var(--accent);border-radius:4px 4px 0 0;}
+  .evo-bar.zero{height:2px !important;background:var(--line-strong);}
+  .evo-label{
+    margin-top:5px;
+    font-family:var(--mono);
+    font-size:10px;
+    line-height:1.3;
+    color:var(--ink-dim);
+    text-align:center;
+    white-space:nowrap;
+  }
+  /* Em 90 dias as colunas são estreitas: rótulos das pontas alinhados para dentro. */
+  .evo-chart.dense .evo-label{overflow:visible;}
+  .evo-chart.dense .evo-col:first-child .evo-label{align-self:flex-start;text-align:left;}
+  .evo-chart.dense .evo-col:last-child .evo-label{align-self:flex-end;text-align:right;}
+  .reg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .reg-card{
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+    min-width:0;
+    background:#00000030;
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:10px;
+  }
+  .reg-card.wide{grid-column:1 / -1;}
+  .reg-label{font-family:var(--mono);font-size:11px;text-transform:uppercase;color:var(--ink-dim);}
+  .reg-value{font-family:var(--mono);font-size:22px;font-weight:600;color:var(--accent);}
+  .reg-sub{font-size:12px;color:var(--ink-dim);overflow-wrap:anywhere;}
 
   /* ---------- Modal de confirmação ---------- */
   .confirm-overlay{z-index:30;}

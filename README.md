@@ -13,6 +13,7 @@ Checklist diário de verificação das salas de reunião do escritório, com rel
 - Relatório com um clique para copiar e colar no WhatsApp
 - **Envio direto para WhatsApp e Discord a partir do relatório**
 - Rodapé do relatório com **Copiar relatório**, **WhatsApp** e **Discord**
+- **Painel** de acompanhamento (ícone de gráfico no cabeçalho): ranking de problemas, evolução e regularidade da ronda
 - **Foto por sala** (opcional em todas; obrigatória com aviso em Sydney, Barcelona e Tóquio), enviada como anexo no Discord
 - **Instalável como app (PWA)**, com suporte offline básico
 - Login com Google e rondas compartilhadas pelo Firestore, com cache offline
@@ -78,6 +79,16 @@ O acesso é controlado pela **lista de e-mails nas regras**. Para liberar algué
 As rondas ficam na coleção `rondas`, em documentos com ID `AAAA-MM-DD`, contendo `{ rooms, updatedAt }`. Cada alteração grava apenas a sala modificada, com merge. **Todos os dias permanecem na nuvem**; somente a lista exibida no relatório é limitada a 7 dias, incluindo o dia atual.
 
 A sessão fica persistida pelo SDK. Após um primeiro acesso autenticado e o carregamento dos dados, o cache do Firestore permite consultar dados já disponíveis e enfileirar alterações sem rede, inclusive entre abas. As alterações são sincronizadas quando a conexão volta. Os dados são recarregados ao abrir o app e ao voltar para a aba; não há atualização em tempo real nesta etapa. Para sair, abra a engrenagem e toque em **Sair**.
+
+### Painel
+
+O ícone de gráfico no cabeçalho abre o **Painel**, com filtro de **7, 30 (padrão) ou 90 dias** (de hoje para trás).
+
+- **Ranking de problemas:** salas com mais dias de *cabos desorganizados* ou *equipamentos ligados* no período, com barras proporcionais. A cor vai do âmbar (poucos) ao vermelho (o maior valor). As salas sem problemas aparecem numa linha separada.
+- **Evolução:** número de problemas por dia (7 dias) ou por semana de segunda a domingo (30 e 90 dias), com o intervalo de cada semana no rótulo (ex.: 02/11 a 08/11). Mesma escala de cor do ranking.
+- **Regularidade da ronda:** rondas feitas sobre os dias úteis do período (segunda a sexta; feriados não são descontados); **tudo certo**, a porcentagem das salas verificadas sem problema (salas ocupadas não entram na conta); **dias sem problemas**, rondas do período sem nenhum problema e a sequência atual de rondas limpas; e o horário médio de início (primeira sala marcada no dia), com o mais cedo e o mais tarde.
+
+Ao abrir, o Painel faz **uma única consulta** com os 90 dias mais recentes da coleção `rondas` (até 90 leituras do Firestore, dentro da cota gratuita) e não lê as fotos. Trocar o período só recalcula, sem nova leitura. Não é preciso configurar nada no console: as regras e o índice atuais já cobrem a consulta.
 
 ### Fotos das salas
 

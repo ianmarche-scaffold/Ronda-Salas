@@ -238,6 +238,7 @@
     document.getElementById('headerSub').textContent = 'entre para iniciar a ronda';
     closeReport();
     closeWebhookModal();
+    closePanel();
     renderProgress();
   }
 
@@ -943,6 +944,251 @@
     showToast('Webhook salvo!');
   }
 
+  // ---------- Painel ----------
+  const PANEL_PERIODS = [7, 30, 90];
+  let panelPeriod = 30;
+  let panelDays = null;     // [{ id:'AAAA-MM-DD', rooms:{...} }] em memória enquanto o modal está aberto
+  let panelRequest = 0;
+
+  function isProblem(status){ return status === 'warn' || status === 'equip'; }
+
+  function minutesFromTime(time){
+    const m = /^(\d{1,2}):(\d{2})$/.exec(time || '');
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+
+  function timeFromMinutes(total){
+    const t = Math.round(total);
+    return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  }
+
+  function shortDate(dateStr){
+    return dateStr.slice(8, 10) + '/' + dateStr.slice(5, 7);
+  }
+
+  function weekday(dateStr){
+    return new Date(dateStr + 'T12:00:00').getDay();
+  }
+
+  function mondayOf(dateStr){
+    const wd = weekday(dateStr);
+    return addDays(dateStr, wd === 0 ? -6 : 1 - wd);
+  }
+
+  function escapeHtml(text){
+    return String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function openPanel(){
+    if(!state.user || !db) return;
+    const request = ++panelRequest;
+    panelDays = null;
+    document.getElementById('panelOverlay').classList.add('open');
+    renderPanelChips();
+    document.getElementById('panelBody').innerHTML = '<p class="panel-empty">Carregando…</p>';
+    try{
+      const recent = firebase.query(
+        firebase.collection(db, 'rondas'),
+        firebase.orderBy(firebase.documentId(), 'desc'),
+        firebase.limit(90)
+      );
+      const snapshot = await firebase.getDocs(recent);
+      if(request !== panelRequest) return;
+      panelDays = snapshot.docs
+        .filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day.id))
+        .map(day => ({ id: day.id, rooms: day.data().rooms || {} }));
+      // O dia atual usa o estado local (inclui marcações que ainda estão sincronizando).
+      const today = panelDays.find(d => d.id === state.date);
+      if(today) today.rooms = state.checkins;
+      else if(Object.keys(state.checkins).length) panelDays.unshift({ id: state.date, rooms: state.checkins });
+      renderPanel();
+    }catch(e){
+      console.error('[Firestore]', e.code, e.message, e);
+      if(request !== panelRequest) return;
+      document.getElementById('panelBody').innerHTML = '<p class="panel-empty">Não foi possível carregar o painel.</p>';
+      showToast(`Não foi possível carregar o painel (${e.code || 'erro-desconhecido'}).`);
+    }
+  }
+
+  function closePanel(){
+    panelRequest++;
+    panelDays = null;
+    document.getElementById('panelOverlay').classList.remove('open');
+  }
+
+  function renderPanelChips(){
+    const wrap = document.getElementById('panelChips');
+    wrap.innerHTML = '';
+    PANEL_PERIODS.forEach(days=>{
+      const chip = document.createElement('button');
+      chip.className = 'day-chip' + (days === panelPeriod ? ' active' : '');
+      chip.textContent = days + ' dias';
+      chip.setAttribute('aria-pressed', days === panelPeriod ? 'true' : 'false');
+      chip.addEventListener('click', ()=>{
+        panelPeriod = days;
+        renderPanelChips();
+        if(panelDays) renderPanel();
+      });
+      wrap.appendChild(chip);
+    });
+  }
+
+  // Rondas seguidas sem problemas, da mais recente para trás (independe do período;
+  // dias sem ronda, como fins de semana, não interrompem a sequência).
+  function currentCleanStreak(){
+    let streak = 0;
+    const days = panelDays.slice().sort((a, b) => b.id.localeCompare(a.id));
+    for(const day of days){
+      const entries = ROOMS.map(r => day.rooms[r.id]).filter(e => e && e.status);
+      if(!entries.length) continue;
+      if(entries.some(e => isProblem(e.status))) break;
+      streak++;
+    }
+    return streak;
+  }
+
+  // Cor pela intensidade: âmbar (pouco) até vermelho (o máximo do gráfico).
+  function heatColor(value, max){
+    const pct = max > 0 ? Math.round(Math.min(1, value / max) * 100) : 0;
+    return `color-mix(in srgb, var(--warn) ${pct}%, var(--accent))`;
+  }
+
+  // Calcula todos os indicadores do período a partir dos dias em memória.
+  function computePanel(period){
+    const today = todayKey();
+    const from = addDays(today, -(period - 1));
+    const days = panelDays.filter(d => d.id >= from && d.id <= today);
+
+    const ranking = {};
+    ROOMS.forEach(r => { ranking[r.id] = { room: r, warn: 0, equip: 0 }; });
+    const problemsByDay = {};
+    const rondaDays = [];
+    let okCount = 0, assessed = 0;   // assessed = ok + problemas (salas ocupadas não entram)
+    days.forEach(day=>{
+      let problems = 0, checked = 0, first = null;
+      ROOMS.forEach(room=>{
+        const e = day.rooms[room.id];
+        if(!e || !e.status) return;
+        checked++;
+        if(e.status === 'ok') okCount++;
+        if(e.status === 'ok' || isProblem(e.status)) assessed++;
+        if(e.status === 'warn') ranking[room.id].warn++;
+        if(e.status === 'equip') ranking[room.id].equip++;
+        if(isProblem(e.status)) problems++;
+        const min = minutesFromTime(e.time);
+        if(min !== null && (first === null || min < first)) first = min;
+      });
+      problemsByDay[day.id] = problems;
+      if(checked > 0) rondaDays.push({ id: day.id, problems, first });
+    });
+
+    // Evolução: por dia (7 dias) ou por semana iniciando na segunda (30/90 dias).
+    const buckets = [];
+    if(period === 7){
+      for(let d = from; d <= today; d = addDays(d, 1)){
+        buckets.push({ top: WEEKDAYS[weekday(d)], bottom: shortDate(d), title: shortDate(d), value: problemsByDay[d] || 0 });
+      }
+    } else {
+      for(let mon = mondayOf(from); mon <= today; mon = addDays(mon, 7)){
+        let value = 0;
+        for(let i = 0; i < 7; i++){
+          const d = addDays(mon, i);
+          if(d >= from && d <= today) value += problemsByDay[d] || 0;
+        }
+        // Rótulo = intervalo real da semana dentro do período (ex.: "02/11" / "a 08/11").
+        const start = mon < from ? from : mon;
+        const end = addDays(mon, 6) > today ? today : addDays(mon, 6);
+        buckets.push({
+          top: shortDate(start),
+          bottom: start === end ? '' : 'a ' + shortDate(end),
+          title: start === end ? shortDate(start) : `${shortDate(start)} a ${shortDate(end)}`,
+          value,
+        });
+      }
+    }
+
+    let businessDays = 0;
+    for(let d = from; d <= today; d = addDays(d, 1)){
+      const wd = weekday(d);
+      if(wd !== 0 && wd !== 6) businessDays++;
+    }
+    const firsts = rondaDays.map(r => r.first).filter(v => v !== null);
+    return {
+      from, today,
+      ranking: Object.values(ranking),
+      buckets,
+      businessDays,
+      rondas: rondaDays.length,
+      cleanDays: rondaDays.filter(r => r.problems === 0).length,
+      cleanStreak: currentCleanStreak(),
+      okRate: assessed ? okCount / assessed : null,
+      avgStart: firsts.length ? firsts.reduce((a, b) => a + b, 0) / firsts.length : null,
+      earliest: firsts.length ? Math.min(...firsts) : null,
+      latest: firsts.length ? Math.max(...firsts) : null,
+    };
+  }
+
+  function renderPanel(){
+    const data = computePanel(panelPeriod);
+    const body = document.getElementById('panelBody');
+    const parts = [];
+    parts.push(`<p class="panel-range">${shortDate(data.from)} a ${shortDate(data.today)}</p>`);
+
+    // Ranking de problemas
+    const withProblems = data.ranking
+      .map(r => ({ ...r, total: r.warn + r.equip }))
+      .filter(r => r.total > 0)
+      .sort((a, b) => b.total - a.total || ROOMS.indexOf(a.room) - ROOMS.indexOf(b.room));
+    const clean = data.ranking.filter(r => r.warn + r.equip === 0).map(r => r.room.name);
+    parts.push('<section class="panel-section"><h3>Ranking de problemas</h3>');
+    if(!withProblems.length){
+      parts.push('<p class="panel-empty">Nenhum problema registrado no período.</p>');
+    } else {
+      const max = withProblems[0].total;
+      parts.push('<ol class="rank-list">');
+      withProblems.forEach(r=>{
+        const detail = [];
+        if(r.warn) detail.push(`cabos ${r.warn}`);
+        if(r.equip) detail.push(`equipamentos ${r.equip}`);
+        parts.push(`<li class="rank-item">
+          <div class="rank-line"><span class="rank-name">${escapeHtml(r.room.name)}</span><span class="rank-total" style="color:${heatColor(r.total, max)}">${r.total}</span></div>
+          <div class="rank-track"><div class="rank-fill" style="width:${(r.total / max) * 100}%;background:${heatColor(r.total, max)}"></div></div>
+          <div class="rank-detail">${detail.join(' · ')}</div>
+        </li>`);
+      });
+      parts.push('</ol>');
+      if(clean.length) parts.push(`<p class="panel-note">Sem problemas: ${clean.map(escapeHtml).join(', ')}</p>`);
+    }
+    parts.push('</section>');
+
+    // Evolução
+    const maxBucket = Math.max(1, ...data.buckets.map(b => b.value));
+    const dense = data.buckets.length > 8;
+    parts.push(`<section class="panel-section"><h3>Evolução</h3><p class="panel-note">Problemas por ${panelPeriod === 7 ? 'dia' : 'semana (segunda a domingo)'}</p>`);
+    parts.push(`<div class="evo-chart${dense ? ' dense' : ''}" role="img" aria-label="Problemas por ${panelPeriod === 7 ? 'dia' : 'semana'}">`);
+    data.buckets.forEach((b, i)=>{
+      const height = b.value ? Math.max(4, (b.value / maxBucket) * 100) : 0;
+      // Em 90 dias, rótulo a cada 3 colunas (contando a partir da última) para não encavalar.
+      const showLabel = !dense || (data.buckets.length - 1 - i) % 3 === 0;
+      const color = b.value ? `;background:${heatColor(b.value, maxBucket)}` : '';
+      parts.push(`<div class="evo-col" title="${b.title}: ${b.value}">
+        <div class="evo-plot"><span class="evo-value">${b.value}</span><div class="evo-bar${b.value ? '' : ' zero'}" style="height:${height}%${color}"></div></div>
+        <div class="evo-label">${showLabel ? `${b.top}<br>${b.bottom}` : ''}</div>
+      </div>`);
+    });
+    parts.push('</div></section>');
+
+    // Regularidade da ronda
+    parts.push('<section class="panel-section"><h3>Regularidade da ronda</h3><div class="reg-grid">');
+    parts.push(`<div class="reg-card"><span class="reg-label">Rondas feitas</span><span class="reg-value">${data.rondas}/${data.businessDays}</span><span class="reg-sub">dias úteis no período</span></div>`);
+    parts.push(`<div class="reg-card"><span class="reg-label">Tudo certo</span><span class="reg-value">${data.okRate === null ? '—' : Math.round(data.okRate * 100) + '%'}</span><span class="reg-sub">das salas verificadas</span></div>`);
+    parts.push(`<div class="reg-card wide"><span class="reg-label">Dias sem problemas</span><span class="reg-value">${data.rondas ? `${data.cleanDays}/${data.rondas}` : '—'}</span><span class="reg-sub">rondas do período sem nenhum problema · sequência atual: ${data.cleanStreak} ${data.cleanStreak === 1 ? 'ronda' : 'rondas'}</span></div>`);
+    parts.push(`<div class="reg-card wide"><span class="reg-label">Horário de início</span><span class="reg-value">${data.avgStart === null ? '—' : timeFromMinutes(data.avgStart)}</span><span class="reg-sub">${data.avgStart === null ? 'sem rondas no período' : `média · mais cedo ${timeFromMinutes(data.earliest)} · mais tarde ${timeFromMinutes(data.latest)}`}</span></div>`);
+    parts.push('</div><p class="panel-note">Dias úteis = segunda a sexta; feriados não são descontados. Rondas em fim de semana contam no total feito. Em "Tudo certo", salas ocupadas não entram na conta.</p></section>');
+
+    body.innerHTML = parts.join('');
+  }
+
   // ---------- toast ----------
   let toastTimer = null;
   function showToast(msg){
@@ -969,6 +1215,12 @@
     document.getElementById('sendDiscordBtn').addEventListener('click', sendDiscord);
     // Webhook modal
     document.getElementById('openWebhookBtn').addEventListener('click', openWebhookModal);
+    // Painel
+    document.getElementById('openPanelBtn').addEventListener('click', openPanel);
+    document.getElementById('closePanelBtn').addEventListener('click', closePanel);
+    document.getElementById('panelOverlay').addEventListener('click', (ev)=>{
+      if(ev.target.id === 'panelOverlay') closePanel();
+    });
     document.getElementById('closeWebhookBtn').addEventListener('click', closeWebhookModal);
     document.getElementById('closeWebhookBtn2').addEventListener('click', closeWebhookModal);
     document.getElementById('saveWebhookBtn').addEventListener('click', saveWebhook);
