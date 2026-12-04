@@ -35,8 +35,6 @@
   header.board{
     padding:22px 18px 14px;
     border-bottom:1px solid var(--line-strong);
-    background:
-      repeating-linear-gradient(0deg, transparent, transparent 27px, var(--line) 28px);
   }
   .board-title{
     display:flex;
@@ -53,11 +51,15 @@
     font-weight:700;
   }
   .board-title-right{
+    flex:1;
+    min-width:0;
     display:flex;
     align-items:center;
+    justify-content:flex-end;
     gap:6px;
   }
   .board-date{
+    margin:0 auto; /* centraliza a data entre o título e o botão do Painel */
     font-family:var(--mono);
     font-size:13px;
     color:var(--accent);
