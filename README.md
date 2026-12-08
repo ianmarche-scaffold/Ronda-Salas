@@ -95,7 +95,7 @@ Ao abrir, o Painel faz **uma única consulta** com os 90 dias mais recentes da c
 - Cada sala tem o botão **Foto**, que abre a câmera do celular. Há uma foto por sala e por dia; uma nova foto substitui a anterior, e o **×** na miniatura remove.
 - A foto é comprimida no próprio aparelho (JPEG, lado maior de até 1280 px, abaixo de 400 KB) e salva no Firestore em `rondas/AAAA-MM-DD/fotos/{sala}`, no formato `{ dataUrl, updatedAt }`. Não usamos o Firebase Storage porque ele exige o plano pago (Blaze).
 - **Sydney, Barcelona e Tóquio** mostram o selo "Foto obrigatória", exceto quando marcadas como **Sala ocupada**. Ao enviar ao Discord sem essas fotos, o app avisa e pede confirmação; não bloqueia. Copiar e WhatsApp continuam só com texto e não avisam.
-- No Discord, cada foto aparece num cartão (embed) com o **nome da sala**, o **status** e o **horário**, logo abaixo do texto do relatório (até 10 por mensagem; acima disso, o restante segue em mensagens seguintes).
+- No Discord, cada foto aparece num cartão (embed) com o **nome da sala**, o **status** e o **horário** (e, numa segunda linha, a **observação** da sala, quando houver; observações acima de 1000 caracteres são cortadas com "…"), logo abaixo do texto do relatório (até 10 por mensagem; acima disso, o restante segue em mensagens seguintes).
 - **Retenção:** fotos com mais de 30 dias são esvaziadas automaticamente (`dataUrl: null`) quando o app é aberto com conexão. O texto da ronda continua guardado para sempre.
 
 As regras de `rondas/{day}` **não valem para subcoleções**. Para as fotos funcionarem, adicione dentro de `match /databases/{database}/documents`, logo abaixo do bloco de `rondas`:

@@ -629,9 +629,19 @@
     equip: 'equipamentos ligados',
   };
 
+  // Limite de segurança para a observação no cartão (o Discord aceita até 4096 na description).
+  const PHOTO_EMBED_NOTE_MAX = 1000;
+
   function photoEmbedDescription(entry){
-    if(!entry || !entry.status || !STATUS_REPORT_TEXT[entry.status]) return 'não verificada';
-    return `${STATUS_ICONS[entry.status]} ${STATUS_REPORT_TEXT[entry.status]} · ${entry.time || '--:--'}`;
+    const statusLine = (!entry || !entry.status || !STATUS_REPORT_TEXT[entry.status])
+      ? 'não verificada'
+      : `${STATUS_ICONS[entry.status]} ${STATUS_REPORT_TEXT[entry.status]} · ${entry.time || '--:--'}`;
+    let note = (entry && typeof entry.note === 'string') ? entry.note.trim() : '';
+    if(!note) return statusLine;
+    if(note.length > PHOTO_EMBED_NOTE_MAX){
+      note = note.slice(0, PHOTO_EMBED_NOTE_MAX - 1).trimEnd() + '\u2026'; // reticências (…)
+    }
+    return `${statusLine}\nobs: ${note}`;
   }
 
   function buildReportText(dateStr, checkins){
